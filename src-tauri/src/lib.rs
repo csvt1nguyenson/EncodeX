@@ -43,6 +43,8 @@ pub fn run() {
             commands::schedule_shutdown,
             commands::choose_files,
             commands::choose_folder,
+            commands::get_cli_args,
+            commands::exit_app,
             commands::choose_output_folder,
             commands::open_output_path,
             commands::probe_info,

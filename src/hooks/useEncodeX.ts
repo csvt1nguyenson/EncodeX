@@ -90,6 +90,8 @@ export function useEncodeX() {
   const pendingLogsRef = useRef<Array<{ time?: string; message?: string }>>([]);
   const logRafRef = useRef<number | null>(null);
 
+  const cliExitRef = useRef(false);
+
   const ensureMediaTools = useCallback(() => {
     if (!mediaToolsPromiseRef.current) {
       mediaToolsPromiseRef.current = tauriApi.prepareMediaTools().catch((err) => {
@@ -213,6 +215,9 @@ export function useEncodeX() {
           result.stopped ? " · Stopped" : ""
         }`;
         writeUiLog(`Summary: ${summary}`);
+        if (cliExitRef.current) {
+          void tauriApi.exitApp(failed > 0 ? 1 : result.stopped ? 2 : 0);
+        }
 
         if (result.stopped) {
           toast.warning("Queue stopped", { description: summary });
@@ -636,6 +641,24 @@ export function useEncodeX() {
       blurActiveElement();
     }
   }, [addPaths]);
+
+  // CLI mode: `encodex-tauri.exe --add <file|folder>... [--start] [--exit]` lets an agent drive the app.
+  const cliDoneRef = useRef(false);
+  useEffect(() => {
+    if (cliDoneRef.current) return;
+    cliDoneRef.current = true;
+    void (async () => {
+      const cli = await tauriApi.getCliArgs();
+      if (cli.paths.length === 0) return;
+      cliExitRef.current = cli.exit;
+      await addPaths(cli.paths);
+      if (!cli.start) return;
+      while (queueRef.current.some((x) => x.status === "Waiting")) {
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await startQueue();
+    })();
+  }, [addPaths, startQueue]);
 
   const removeSelected = useCallback(() => {
     if (isRunningRef.current || selectedRef.current.size === 0) return;

@@ -71,25 +71,72 @@ pub fn choose_files() -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[tauri::command]
-pub fn choose_folder() -> Vec<String> {
+/// Media files directly inside `dir` (not recursive), sorted.
+fn media_in_dir(dir: &Path) -> Vec<String> {
     let mut result = Vec::new();
-    if let Some(path) = rfd::FileDialog::new().set_title("Select folder").pick_folder() {
-        if let Ok(entries) = std::fs::read_dir(path) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_file() {
-                    if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-                        if MEDIA_EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
-                            result.push(p.to_string_lossy().to_string());
-                        }
-                    }
-                }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let is_media = p
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| MEDIA_EXTENSIONS.contains(&ext.to_lowercase().as_str()));
+            if p.is_file() && is_media {
+                result.push(p.to_string_lossy().to_string());
             }
         }
     }
     result.sort();
     result
+}
+
+#[tauri::command]
+pub fn choose_folder() -> Vec<String> {
+    rfd::FileDialog::new()
+        .set_title("Select folder(s)")
+        .pick_folders()
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|dir| media_in_dir(dir))
+        .collect()
+}
+
+#[derive(serde::Serialize)]
+pub struct CliArgs {
+    paths: Vec<String>,
+    start: bool,
+    exit: bool,
+}
+
+/// Command line: `encodex-tauri.exe --add <file|folder>... [--start] [--exit]`.
+/// Folders expand to the media files directly inside them, like the Add Folder button.
+#[tauri::command]
+pub fn get_cli_args() -> CliArgs {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut cli = CliArgs { paths: Vec::new(), start: false, exit: false };
+    let mut adding = false;
+    for arg in args {
+        match arg.as_str() {
+            "--add" => adding = true,
+            "--start" => { cli.start = true; adding = false; }
+            "--exit" => { cli.exit = true; adding = false; }
+            _ if adding => {
+                let p = Path::new(&arg);
+                if p.is_dir() {
+                    cli.paths.extend(media_in_dir(p));
+                } else if p.is_file() {
+                    cli.paths.push(arg.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    cli
+}
+
+#[tauri::command]
+pub fn exit_app(app: AppHandle, code: i32) {
+    app.exit(code);
 }
 
 #[tauri::command]
